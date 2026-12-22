@@ -1,0 +1,56 @@
+"""Integration tests: run against the seeded Postgres (python -m app.seed first)."""
+import pytest
+
+from app import tools
+
+
+def test_low_stock_exact_set():
+    r = tools.list_low_stock()
+    assert r["found"]
+    assert sorted(p["sku"] for p in r["products"]) == ["KS-CHG-002", "KS-HUB-003", "KS-KEY-005"]
+
+
+def test_check_order_shortfall_is_computed_in_code():
+    r = tools.check_order("SO-1003")
+    assert (r["required"], r["available"], r["shortfall"], r["can_fulfil"]) == (40, 35, 5, False)
+    assert tools.check_order("so-1003")["shortfall"] == 5
+
+
+def test_check_order_unknown_and_malformed():
+    assert tools.check_order("SO-9999")["found"] is False
+    with pytest.raises(tools.ToolError):
+        tools.check_order("1003; DROP TABLE products")
+
+
+def test_incoming_stock_for_hub():
+    r = tools.incoming_stock("hubs")
+    hub = r["products"][0]
+    assert hub["sku"] == "KS-HUB-003" and hub["total_incoming"] == 100
+    assert hub["incoming"][0]["due_date_human"] == "5 January 2027"
+
+
+def test_get_product_by_name_sku_and_missing():
+    assert tools.get_product("KS-MOU-004")["products"][0]["stock"] == 210
+    assert tools.get_product("keyboard")["products"][0]["sku"] == "KS-KEY-005"
+    r = tools.get_product("webcams")
+    assert r["found"] is False and "no product" in r["message"].lower()
+
+
+def test_find_contact_local_csv_is_labelled_honestly(monkeypatch):
+    monkeypatch.setattr(tools.config, "HUBSPOT_SERVICE_KEY", "")
+    r = tools.find_contact("Bluepeak Retail")
+    assert r["contacts"][0]["name"] == "Dana Perera"
+    assert r["source"] == "local sample data" and "hubspot" not in r["source"].lower()
+    assert tools.find_contact("Nonexistent Corp")["found"] is False
+
+
+def test_call_tool_validation_never_raises():
+    assert tools.call_tool("drop_tables", {})["error"]
+    assert tools.call_tool("get_product", "oops")["error"]
+    assert tools.call_tool("get_product", {})["error"]
+    assert tools.call_tool("get_product", {"sku_or_name": ""})["error"]
+    assert tools.call_tool("get_product", {"sku_or_name": "x" * 500})["error"]
+    # near-miss argument name from a model is tolerated
+    assert tools.call_tool("get_product", {"product": "mouse"})["found"]
+    # unexpected extra args are dropped, not executed
+    assert tools.call_tool("list_low_stock", {"sql": "DELETE FROM products"})["found"]

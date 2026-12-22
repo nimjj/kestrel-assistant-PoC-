@@ -17,7 +17,14 @@ Design notes: tools compute all arithmetic in code; validated args; read-only DB
 ## Status
 - **M0 Preflight:** done (see findings)
 - **M1 Database:** done. Seed run twice -> identical counts (6/1/1). RO user: writes denied by privileges and by read-only session default (both verified).
-- M2-M7: not started. M2 embeddings/M3 chat need Ollama (blocked, see below)
+- **M2 RAG:** docs + chunker + ingest code written. NOT run: needs Ollama (embeddings).
+- **M3 Backend:** code written (/chat /transcribe /health, 6 tools, fallback router). Tools: 7/7 pytest pass against real DB. Router picks the right tool for all 6 acceptance questions. NOT tested against the real model (no Ollama). /chat returns a clear 503 when Ollama is down (verified).
+- **M4 Frontend:** builds; checked in Chrome on localhost: renders, shows "Not ready - Ollama is not running", audio upload shows transcript in the input for confirmation before sending.
+- **M5 Voice:** faster-whisper small, 2.0 s for a 2.5 s clip, transcript exactly "When are the hubs back in stock?" (spoken file made with Windows SAPI). Works via /transcribe and through the browser upload.
+- **M6 HubSpot:** CSV fallback in place and labelled "local sample data" (tested). HubSpot code path exists but is untested; no HubSpot setup done.
+- M7: not started. Acceptance tests: not run (need Ollama).
+
+Port note: another project's container (`ledgerlab-backend`) owns port 8000, so this backend uses **8010**.
 
 ## M0 findings (2026-12-22)
 | Item | Result |
