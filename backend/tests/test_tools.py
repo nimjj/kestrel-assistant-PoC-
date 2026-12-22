@@ -77,3 +77,31 @@ def test_follow_up_keeps_topic_and_new_number_wins():
     q = chat._with_context("What about 20 days?", past)
     checks, decided = tools._policy_checks(q, ["accepted within 30 days of delivery"])
     assert checks[0].startswith("20 days") and not decided
+
+
+@pytest.mark.parametrize("text", [
+    "Hello", "hi there!", "How're you doing ?", "How\u2019re you doing?", "how are you today?", "Who do you represent ?",
+    "Who are you?", "What can you do?", "Thanks, that's great", "Good morning, how are you?", "ok bye", "Are you a robot?",
+])
+def test_small_talk_is_recognised(text):
+    from app import chat
+    assert chat.is_small_talk(text)
+
+
+@pytest.mark.parametrize("text", [
+    "Hi, how many hubs do we have?", "Thanks! Can we fulfil SO-1003?", "Hello, what's below reorder level?",
+    "How are you doing on hubs?", "What do you do about returns?", "Who do you represent at Bluepeak Retail?",
+    "What is the capital of France?", "How many staff does Kestrel have?", "What about 20 days?", "help", "", "?",
+])
+def test_business_or_unknown_questions_are_not_small_talk(text):
+    from app import chat
+    assert not chat.is_small_talk(text)
+
+
+@pytest.mark.parametrize("reply", [
+    {"content": "Hello! We have 210 mice."}, {"content": ""}, {},
+])
+def test_small_talk_reply_with_unbacked_facts_is_dropped(monkeypatch, reply):
+    from app import chat
+    monkeypatch.setattr(chat.llm, "chat", lambda *a, **k: reply)
+    assert chat.answer("Hello")["answer"] == chat.NO_TOOL_ANSWER

@@ -63,7 +63,7 @@ export default function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message: q, history }),
       });
-      setMessages((m) => [...m, { role: "assistant", content: r.answer, sources: r.sources }]);
+      setMessages((m) => [...m, { role: "assistant", content: r.answer, sources: r.sources, smallTalk: r.routed_by === "small-talk" }]);
     } catch (e) {
       setMessages((m) => [...m, { role: "assistant", content: e.message, error: true }]);
     } finally {
@@ -164,7 +164,7 @@ export default function App() {
         {messages.map((m, i) => (
           <div key={i} className={`msg ${m.role} ${m.error ? "error" : ""}`}>
             <div className="bubble">{m.content}</div>
-            {m.role === "assistant" && !m.error && (
+            {m.role === "assistant" && !m.error && !m.smallTalk && (
               <div className="source">Source: {m.sources?.length ? m.sources.join(" · ") : "no data source used"}</div>
             )}
           </div>

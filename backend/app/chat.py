@@ -1,6 +1,7 @@
 """Chat orchestration: model picks a tool, code runs it, model phrases the result.
 
 If the model picks no tool or a broken one, a simple keyword router picks the tool instead.
+Greetings, thanks and "who are you" need no lookup, so there the model's own reply is used.
 """
 from __future__ import annotations
 
@@ -24,10 +25,46 @@ Rules:
 - Be brief: one to three short sentences, plain text, no markdown headings.
 - Do not mention tool names or JSON in your answer."""
 
+# Used only for small talk, so its friendly tone does not leak into business answers.
+SMALL_TALK_PROMPT = """You are Kestrel Assistant, a friendly internal helper for the staff of Kestrel Supply Co., a distributor of computer accessories. You can look up stock levels, sales and purchase orders, returns and discount policy, and customer contacts. You are a demo that runs locally on this laptop.
+
+The user is making small talk. Reply naturally in one or two short sentences, plain text, like a polite colleague:
+- Greeting: greet them back and ask what they need.
+- Asked how you are: say you are doing well, thank them for asking, and ask what they need.
+- Thanks: say they are welcome.
+- Goodbye: say goodbye.
+- Asked who you are, who you represent or what you can do: say so using only the facts above.
+- Asked who made you: say you only know that you are a demo assistant for Kestrel Supply Co.
+Answer only what was said. Do not give any stock, order, policy or contact details."""
+
 NO_TOOL_ANSWER = (
     "I can help with stock levels, sales and purchase orders, returns and discount policy, and customer contacts. "
     "Try asking about one of those."
 )
+
+# Small talk = nothing is left of the message once these phrases and filler words are taken out. So "Hi, how many
+# hubs do we have?" is NOT small talk and still needs a lookup.
+_SMALL_TALK = re.compile(
+    r"\b(?:"
+    r"hi+|hello+|hey+|hiya|howdy|yo|greetings|good (?:morning|afternoon|evening|day|night)"
+    r"|how(?: are|'?re| r) (?:you|u|ya|things)(?: (?:doing|going|feeling|keeping))?|how(?: do you do| have you been)"
+    r"|how(?: is|'?s) (?:it|everything|your day)(?: going)?|what(?: is|'?s) up|sup|(?:nice|good|pleased) to meet you"
+    r"|thanks?(?: you)?|thx|cheers|much appreciated|(?:that(?: is|'?s) |very |really )?(?:great|cool|perfect|awesome|nice|helpful)"
+    r"|good job|well done|ok(?:ay)?|got it|bye+|goodbye|see (?:you|ya)(?: later)?|have a (?:good|great|nice) (?:day|one|evening|weekend)"
+    r"|who (?:are|r) (?:you|u)|what are you|who do you (?:represent|work for)|what(?: is|'?s) your name|do you have a name"
+    r"|(?:tell me|can you tell me) about yourself|introduce yourself|who (?:made|built|created) you"
+    r"|what (?:can|do) you do|what can you help(?: me)?(?: with)?|how can you help(?: me)?"
+    r"|are you (?:an? )?(?:ai|bot|chatbot|robot|human|person|real|real person|there|ok|okay)"
+    r")\b", re.I)
+_FILLER = re.compile(
+    r"\b(?:there|all|everyone|team|kestrel|assistant|again|so|very|a lot|lots|please|today|and|but|then|friend|mate|buddy"
+    r"|just|oh|well|for (?:that|your help|the help|the info)|exactly|really|i'?m|good|fine|you)\b", re.I)
+
+
+def is_small_talk(message: str) -> bool:
+    text, hits = _SMALL_TALK.subn(" ", message.replace("\u2019", "'"))
+    return hits > 0 and not re.search(r"\w", _FILLER.sub(" ", text))
+
 
 _STOP = {
     "when", "are", "is", "the", "a", "an", "how", "many", "much", "what", "whats", "what's", "do", "we", "have", "our",
@@ -123,8 +160,20 @@ def _with_context(message: str, history: list[dict]) -> str:
     return f"{message} (follow-up to: {previous})" if previous else message
 
 
+def _small_talk(message: str) -> dict:
+    """The model answers in its own words. It gets no history, so it cannot restate earlier business facts, and a
+    reply with any figure in it is dropped, because no lookup backs it up."""
+    reply = llm.chat([{"role": "system", "content": SMALL_TALK_PROMPT}, {"role": "user", "content": message}])
+    text = (reply.get("content") or "").strip()
+    if not text or re.search(r"\d", text):
+        text = NO_TOOL_ANSWER
+    return {"answer": text, "sources": [], "tool_calls": [], "routed_by": "small-talk"}
+
+
 def answer(message: str, history: list[dict] | None = None) -> dict:
     """Returns {answer, sources, tool_calls, routed_by}. Raises llm.LLMUnavailable if Ollama is down."""
+    if is_small_talk(message):
+        return _small_talk(message)
     past = _clean_history(history)
     messages = [{"role": "system", "content": SYSTEM_PROMPT}, *past, {"role": "user", "content": message}]
     results: list[dict] = []

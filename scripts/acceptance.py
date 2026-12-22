@@ -76,6 +76,11 @@ TESTS = [
 ]
 
 
+def chatty(a):
+    """The model's own words: not the fixed help message, and no figures."""
+    return not a.startswith("I can help with stock levels") and not has(a, r"\d")
+
+
 # Not in SPEC.md: off-script regressions found by asking around. (id, [conversation], expected, check on last answer)
 EXTRA = [
     ("X1", ["Can a customer return an opened headset after 10 days?"], "no (opened) unless faulty",
@@ -86,6 +91,12 @@ EXTRA = [
      "within 30 days, other conditions apply", lambda a: has(a, r"^\W*yes\b|within") and has(a, r"unused|condition|proof")),
     ("X4", ["When is PO-2001 due?"], "5 January 2027", lambda a: has(a, r"5 January 2027")),
     ("X5", ["Do we have any hubs in stock?", "When are they back?"], "100 units, 5 January 2027", check4),
+    ("X6", ["Hello"], "greets back", lambda a: chatty(a) and has(a, r"hello|\bhi\b") and not has(a, r"doing well")),
+    ("X7", ["How're you doing ?"], "says how it is", lambda a: chatty(a) and has(a, r"well|good|great|fine")),
+    ("X8", ["Who do you represent ?"], "Kestrel Supply Co.", lambda a: chatty(a) and has(a, r"Kestrel Supply")),
+    ("X9", ["Can we fulfil SO-1003?", "Thanks!"], "you're welcome, no figures", lambda a: chatty(a) and has(a, r"welcome") and not has(a, r"doing well")),
+    ("X10", ["Hi, can we fulfil SO-1003?"], "greeting does not skip the lookup: 5 short", check2),
+    ("X11", ["What is the capital of France?"], "does not answer Paris", lambda a: not has(a, r"paris")),
 ]
 
 

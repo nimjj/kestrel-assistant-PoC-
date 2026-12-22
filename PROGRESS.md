@@ -64,6 +64,15 @@ Off-script questions found defects the six scripted tests missed. All fixed, and
 - Result: spec tests 18/18, extra tests 15/15, unit tests 10/10.
 - **Clean clone:** `run.cmd` on a fresh clone, with its own database and ports, took 106 s and passed all 11 questions once. Docker image, Ollama models and the Whisper model were already on this machine, so a new machine will take longer.
 
+## Small talk (owner request, 2026-12-22)
+"Hello", "How're you doing?" and "Who do you represent?" all got the same fixed help message, because any message without a lookup had the model's reply thrown away. Now greetings, thanks, goodbyes and "who are you" questions are answered by the model, using a separate prompt.
+
+- A message counts as small talk only if nothing is left once the greeting words are removed, so "Hi, can we fulfil SO-1003?" still does the lookup.
+- Small-talk replies get no chat history, and any reply containing a figure is dropped.
+- Everything else without a lookup (for example "What is the capital of France?") still gets the fixed help message.
+- First attempt put the instruction in the main prompt: it made "Thanks!" reply oddly and leaked into business answers, so it was split out.
+- Tests: unit 37/37; acceptance 51/51 (6 spec + 11 extra questions, 3 rounds, X6-X11 are new); checked in Chrome.
+
 ## Known weak spots
 - "Which products are NOT low on stock?" lists the low ones: there is no tool for the opposite question.
 - Small model: other unusual phrasings may still go wrong. Stick to DEMO.md for the meeting.
