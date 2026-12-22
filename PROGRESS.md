@@ -22,7 +22,9 @@ Design notes: tools compute all arithmetic in code; validated args; read-only DB
 - **M4 Frontend:** builds; checked in Chrome on localhost: renders, shows "Not ready - Ollama is not running", audio upload shows transcript in the input for confirmation before sending.
 - **M5 Voice:** faster-whisper small, 2.0 s for a 2.5 s clip, transcript exactly "When are the hubs back in stock?" (spoken file made with Windows SAPI). Works via /transcribe and through the browser upload.
 - **M6 HubSpot:** CSV fallback in place and labelled "local sample data" (tested). HubSpot code path exists but is untested; no HubSpot setup done.
-- M7: not started. Acceptance tests: not run (need Ollama).
+- **M7 Finish:** start.ps1 / run.cmd / stop.ps1, .env.example, .gitignore, README, DEMO written. One command verified on a warm machine (9 s, health OK, browser opens). NOT verified: a first-ever run on a clean clone (venv + npm install path), and DEMO "Expect" lines against the real model.
+- **Acceptance tests (6 x 3 runs): NOT RUN.** They need Ollama + llama3.1 (not installed). Nothing here is claimed as passed.
+- Still to do once Ollama is available: pull models, run ingest, run the 6 acceptance tests x3 through the app, record results here, tune tool descriptions / router if needed.
 
 Port note: another project's container (`ledgerlab-backend`) owns port 8000, so this backend uses **8010**.
 
