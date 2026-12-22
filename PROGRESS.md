@@ -17,12 +17,12 @@ Design notes: tools compute all arithmetic in code; validated args; read-only DB
 ## Status
 - **M0 Preflight:** done (see findings)
 - **M1 Database:** done. Seed run twice -> identical counts (6/1/1). RO user: writes denied by privileges and by read-only session default (both verified).
-- **M2 RAG:** docs + chunker + ingest code written. NOT run: needs Ollama (embeddings).
-- **M3 Backend:** code written (/chat /transcribe /health, 6 tools, fallback router). Tools: 7/7 pytest pass against real DB. Router picks the right tool for all 6 acceptance questions. NOT tested against the real model (no Ollama). /chat returns a clear 503 when Ollama is down (verified).
+- **M2 RAG:** docs + chunker + ingest code written. Run later, see the update below.
+- **M3 Backend:** code written (/chat /transcribe /health, 6 tools, fallback router). Tools: 7/7 pytest pass against real DB. Router picks the right tool for all 6 acceptance questions. Since tested against the real model, see results below. /chat returns a clear 503 when Ollama is down (verified).
 - **M4 Frontend:** builds; checked in Chrome on localhost: renders, shows "Not ready - Ollama is not running", audio upload shows transcript in the input for confirmation before sending.
 - **M5 Voice:** faster-whisper small, 2.0 s for a 2.5 s clip, transcript exactly "When are the hubs back in stock?" (spoken file made with Windows SAPI). Works via /transcribe and through the browser upload.
 - **M6 HubSpot:** CSV fallback in place and labelled "local sample data" (tested). HubSpot code path exists but is untested; no HubSpot setup done.
-- **M7 Finish:** start.ps1 / run.cmd / stop.ps1, .env.example, .gitignore, README, DEMO written. One command verified on a warm machine (9 s, health OK, browser opens). NOT verified: a first-ever run on a clean clone (venv + npm install path), and DEMO "Expect" lines against the real model.
+- **M7 Finish:** start.ps1 / run.cmd / stop.ps1, .env.example, .gitignore, README, DEMO written. One command verified on a warm machine (9 s, health OK, browser opens). Clean clone verified later, see the sanity check.
 - **M2 RAG (update):** Ollama installed (0.40.25, per-user, owner approved), `nomic-embed-text` pulled, ingest run: 7 chunks / 2 files in doc_chunks.
 
 ## Model decision (owner)
@@ -47,12 +47,30 @@ All 18 answers were picked by the model itself (fallback router not needed). Pas
 - Test 3 passed loosely at first: the model paraphrased the question and dropped "45 days", so the code-side 30-day check did not fire and it just quoted the policy. Fix: `search_policies` always searches with the user's original wording. Check tightened to require "45".
 - A "no such product" example in my prompt leaked into an unrelated answer. Fix: removed the example; not-found wording now comes from the tools.
 
-## Not verified
-- A first-ever run on a clean clone (venv + npm install path).
-- Whole-demo flow by hand in the browser with the real mic (upload path was tested in Chrome; real microphone was not).
-- HubSpot (ignored by owner's request).
+## Pre-push sanity check (2026-12-22)
+Off-script questions found defects the six scripted tests missed. All fixed, and added to `scripts/acceptance.py` as X1-X5:
 
-Port note: another project's container (`ledgerlab-backend`) owns port 8000, so this backend uses **8010**.
+| # | Question | Before | Now |
+|---|---|---|---|
+| X1 | Return an opened headset after 10 days? | **Wrong: "Yes"** | No, must be unused (3/3) |
+| X2 | Return an unused, boxed mouse with invoice after 10 days? | not tested | Yes (3/3) |
+| X3 | Follow-up "What about 20 days?" | generic help reply | Yes, if the conditions are met (3/3) |
+| X4 | When is PO-2001 due? | "could not find any information" | 5 January 2027 (3/3) |
+| X5 | Hubs in stock? -> When are they back? | worked | 100 units, 5 January 2027 (3/3) |
+
+- X1 was caused by an earlier fix here (policy text was no longer passed to the model once the day count was computed).
+- "Not found" replies now use the tool's own sentence, because the model's wording drifted and test 6 failed 0/3 in one run.
+- `FRONTEND_PORT` in `.env` was ignored; fixed.
+- Result: spec tests 18/18, extra tests 15/15, unit tests 10/10.
+- **Clean clone:** `run.cmd` on a fresh clone, with its own database and ports, took 106 s and passed all 11 questions once. Docker image, Ollama models and the Whisper model were already on this machine, so a new machine will take longer.
+
+## Known weak spots
+- "Which products are NOT low on stock?" lists the low ones: there is no tool for the opposite question.
+- Small model: other unusual phrasings may still go wrong. Stick to DEMO.md for the meeting.
+
+## Not verified
+- The real microphone (audio upload was tested in Chrome; recording was not).
+- HubSpot (ignored at the owner's request).
 
 ## M0 findings (2026-12-22)
 | Item | Result |
@@ -70,6 +88,4 @@ Port note: another project's container (`ledgerlab-backend`) owns port 8000, so 
 | Network | ollama.com, huggingface.co, pypi.org reachable |
 
 ## Blocked / needs owner
-1. Install Ollama (system software). Per-user installer, no admin expected.
-2. Llama 3.1 is not on this machine. Needs a pull (~4.9 GB for 8b). Not a paid/cloud API.
-3. RAM headroom for the 8b model.
+Nothing. (Ollama was installed and Gemma 4 e2b chosen; see Model decision.)
