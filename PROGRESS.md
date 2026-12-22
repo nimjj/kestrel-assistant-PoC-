@@ -97,4 +97,6 @@ Off-script questions found defects the six scripted tests missed. All fixed, and
 | Network | ollama.com, huggingface.co, pypi.org reachable |
 
 ## Blocked / needs owner
-Nothing. (Ollama was installed and Gemma 4 e2b chosen; see Model decision.)
+- 2026-12-22: `git push` to main refused by GitHub (403, "Write access to repository not granted"). Reading still works and earlier pushes the same day succeeded. The small-talk change is committed locally until write access is restored.
+
+Otherwise nothing. (Ollama was installed and Gemma 4 e2b chosen; see Model decision.)
