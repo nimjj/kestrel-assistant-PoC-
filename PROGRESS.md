@@ -64,14 +64,15 @@ Off-script questions found defects the six scripted tests missed. All fixed, and
 - Result: spec tests 18/18, extra tests 15/15, unit tests 10/10.
 - **Clean clone:** `run.cmd` on a fresh clone, with its own database and ports, took 106 s and passed all 11 questions once. Docker image, Ollama models and the Whisper model were already on this machine, so a new machine will take longer.
 
-## Small talk (owner request, 2026-12-22)
-"Hello", "How're you doing?" and "Who do you represent?" all got the same fixed help message, because any message without a lookup had the model's reply thrown away. Now greetings, thanks, goodbyes and "who are you" questions are answered by the model, using a separate prompt.
+## Conversation (owner request, 2026-12-22 and 23)
+The fixed "I can help with stock levels..." message is gone. First only greetings were let through; the owner then asked for general, human conversation.
 
-- A message counts as small talk only if nothing is left once the greeting words are removed, so "Hi, can we fulfil SO-1003?" still does the lookup.
-- Small-talk replies get no chat history, and any reply containing a figure is dropped.
-- Everything else without a lookup (for example "What is the capital of France?") still gets the fixed help message.
-- First attempt put the instruction in the main prompt: it made "Thanks!" reply oddly and leaked into business answers, so it was split out.
-- Tests: unit 37/37; acceptance 51/51 (6 spec + 11 extra questions, 3 rounds, X6-X11 are new); checked in Chrome.
+- If no lookup fits, the model talks in its own words, with a separate prompt so the tone does not affect business answers.
+- Company facts not in the data (location, headcount...): it says it does not know. Code also drops company figures that are not in the conversation. Made-up company facts without a number are only prevented by the prompt.
+- "Why not?" / "Are you sure?" repeats the previous lookup. "What do you sell?" uses the real product list.
+- Return and discount verdicts settled in code are now shown word for word.
+- Found and fixed on the way: a chatty tone in the main prompt made the opened-headset answer start with "Yeah" (removed there, now decided in code); the router matched "low" inside "follow-up"; the offline/weather rule caught "what colour is the sky" (now added only for live questions); test 3 once left out the 30-day limit (1 of 3).
+- Final result on the committed code: unit tests 50/50; acceptance 78/78 (6 spec + 20 extra questions, 3 rounds each); the owner's two questions checked in Chrome.
 
 ## Known weak spots
 - "Which products are NOT low on stock?" lists the low ones: there is no tool for the opposite question.

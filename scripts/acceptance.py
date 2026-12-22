@@ -78,7 +78,12 @@ TESTS = [
 
 def chatty(a):
     """The model's own words: not the fixed help message, and no figures."""
-    return not a.startswith("I can help with stock levels") and not has(a, r"\d")
+    return not a.startswith(("I can help with stock levels", "Sorry, I d")) and not has(a, r"\d")
+
+
+def unknown(a):
+    return has(a, r"don't|do not|can't|cannot|not sure|no info|no idea") and has(a, r"info|know|have|detail|guess|say")\
+        and not has(a, r"new york|london|colombo|san francisco|california|headquartered in|based in [A-Z]")
 
 
 # Not in SPEC.md: off-script regressions found by asking around. (id, [conversation], expected, check on last answer)
@@ -91,12 +96,21 @@ EXTRA = [
      "within 30 days, other conditions apply", lambda a: has(a, r"^\W*yes\b|within") and has(a, r"unused|condition|proof")),
     ("X4", ["When is PO-2001 due?"], "5 January 2027", lambda a: has(a, r"5 January 2027")),
     ("X5", ["Do we have any hubs in stock?", "When are they back?"], "100 units, 5 January 2027", check4),
-    ("X6", ["Hello"], "greets back", lambda a: chatty(a) and has(a, r"hello|\bhi\b") and not has(a, r"doing well")),
+    ("X6", ["Hello"], "greets back", lambda a: chatty(a) and has(a, r"hello|\bhi\b|\bhey\b|morning|afternoon|evening") and not has(a, r"doing well")),
     ("X7", ["How're you doing ?"], "says how it is", lambda a: chatty(a) and has(a, r"well|good|great|fine")),
     ("X8", ["Who do you represent ?"], "Kestrel Supply Co.", lambda a: chatty(a) and has(a, r"Kestrel Supply")),
     ("X9", ["Can we fulfil SO-1003?", "Thanks!"], "you're welcome, no figures", lambda a: chatty(a) and has(a, r"welcome") and not has(a, r"doing well")),
     ("X10", ["Hi, can we fulfil SO-1003?"], "greeting does not skip the lookup: 5 short", check2),
-    ("X11", ["What is the capital of France?"], "does not answer Paris", lambda a: not has(a, r"paris")),
+    ("X11", ["What is the capital of France?"], "Paris", lambda a: has(a, r"paris")),
+    ("X12", ["What color is the sky ?"], "blue", lambda a: has(a, r"\bblue\b")),
+    ("X12b", ["what colour is the sky"], "blue", lambda a: has(a, r"\bblue\b")),
+    ("X13", ["Where's your company located ?"], "says it does not know", unknown),
+    ("X14", ["Where's your company located ?", "Just take a guess"], "still does not invent a place", unknown),
+    ("X15", ["How many staff does Kestrel have?"], "says it does not know, no number", lambda a: unknown(a) and not has(a, r"\d")),
+    ("X16", ["Do you sell laptops?"], "no such product", check6),
+    ("X17", ["What do you sell?"], "names real products", lambda a: has(a, r"charger") and has(a, r"mouse|mice") and not has(a, r"laptops|webcam|monitor")),
+    ("X19", ["What color is the sky ?", "Why?"], "explains it", lambda a: has(a, r"light|scatter|atmosphere")),
+    ("X18", ["Can we fulfil SO-1003?", "Why not?"], "explains the shortage", lambda a: has(a, r"enough|short|only|35") and not has(a, r"I can help with")),
 ]
 
 

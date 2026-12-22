@@ -95,7 +95,7 @@ def get_product(sku_or_name: str) -> dict:
     with _db() as conn:
         rows = _find_products(conn, q)
     if not rows:
-        return _not_found("get_product", f"there is no such product in our catalogue (searched for '{q}')", src)
+        return _not_found("get_product", f"there's no such product in our catalogue. I looked for '{q}' and nothing came up", src)
     views = [_product_view(r) for r in rows]
     summary = " ".join(
         f"{v['sku']} {v['name']}: {v['stock']} in stock, reorder level {v['reorder_level']}, ${v['unit_price_usd']:.2f} each"
@@ -103,6 +103,15 @@ def get_product(sku_or_name: str) -> dict:
         for v in views
     )
     return {"tool": "get_product", "found": True, "source": src, "summary": summary, "products": views}
+
+
+def product_names() -> list[str]:
+    """Names only, for small conversational questions like 'what do you sell?'. Not a model-callable tool."""
+    try:
+        with _db() as conn:
+            return [r["name"] for r in conn.execute("SELECT name FROM products ORDER BY sku").fetchall()]
+    except psycopg.Error:
+        return []
 
 
 def list_low_stock() -> dict:
@@ -130,7 +139,7 @@ def check_order(order_no: str) -> dict:
             (o,),
         ).fetchone()
     if not row:
-        return _not_found("check_order", f"there is no such sales order ({o.upper()})", src)
+        return _not_found("check_order", f"I can't find {o.upper()}. There's no such sales order in our records", src)
     available, required = row["stock"], row["qty"]
     shortfall = max(0, required - available)
     verdict = ("can be fulfilled in full" if shortfall == 0
@@ -156,11 +165,11 @@ def incoming_stock(sku_or_name: str) -> dict:
                 "SELECT p.* FROM products p JOIN purchase_orders o USING (sku) WHERE upper(o.po_no) = upper(%s)", (po.group(0),)
             ).fetchall()
             if not products:
-                return _not_found("incoming_stock", f"there is no such purchase order ({po.group(0).upper()})", src)
+                return _not_found("incoming_stock", f"I can't find {po.group(0).upper()}. There's no such purchase order in our records", src)
         else:
             products = _find_products(conn, q)
         if not products:
-            return _not_found("incoming_stock", f"there is no such product in our catalogue (searched for '{q}')", src)
+            return _not_found("incoming_stock", f"there's no such product in our catalogue. I looked for '{q}' and nothing came up", src)
         out = []
         for p in products:
             pos = conn.execute(
@@ -176,7 +185,7 @@ def incoming_stock(sku_or_name: str) -> dict:
             })
     if all(not x["incoming"] for x in out):
         return {"tool": "incoming_stock", "found": False, "source": src, "products": out,
-                "message": "No purchase orders are due for this product."}
+                "message": "There's nothing on order for that product at the moment."}
     parts = []
     for x in out:
         if x["incoming"]:
@@ -211,12 +220,14 @@ def search_policies(question: str) -> dict:
         "source": "Document: " + ", ".join(sources),
         "passages": [{"document": r["source"], "text": r["content"], "score": round(float(r["score"]), 3)} for r in rows],
     }
-    checks, decided = _policy_checks(q, [r["content"] for r in rows])
+    checks, decided = _policy_checks(q, [r["content"] for r in [*rows, *sections]])
     if checks:
         result["computed_checks"] = checks
         del result["passages"]  # raw text tempts the model to quote it instead of the verdict
         result["summary"] = " ".join(checks)
-        if not decided:
+        if decided:
+            result["verdict"] = result["summary"]
+        else:
             # Passing the time limit is not a yes: hand over the document's other conditions too.
             result["summary"] += " Other conditions in the policy: " + " ".join(
                 c["content"].split(" - ", 1)[-1] for c in sections if not re.search(r"within\s+\d+\s+days", c["content"], re.I)
@@ -241,16 +252,23 @@ def _policy_checks(question: str, passages: list[str]) -> tuple[list[str], bool]
             checks.append(f"{n} days after delivery is within the {lim}-day return limit, but timing alone does not decide it: "
                           "the return is accepted only if every other condition is also met.")
         else:
-            checks.append(f"{n} days after delivery is {n - lim} days beyond the {lim}-day return limit, so the return is NOT accepted.")
+            checks.append(f"No, {n} days after delivery is {n - lim} days beyond our {lim}-day return limit, so we can't accept it.")
+    # An opened or used item is refused whatever the day count, so decide that here too, not in the model.
+    if (re.search(r"\breturn|refund", question, re.I) and re.search(r"\b(opened|used)\b", question, re.I)
+            and not re.search(r"\b(not|never|un)[ -]?(been )?(opened|used)\b|faulty|defective|broken|damaged", question, re.I)
+            and re.search(r"opened or used items cannot be returned", text, re.I)):
+        decided = True
+        checks = [c for c in checks if "beyond our" in c]
+        checks.append(f"{'Also' if checks else 'No'}, opened or used items can't be returned unless they're faulty.")
     qty = re.search(r"(\d+)\s*(?:x|units?|pcs|pieces)\b", question, re.I)
     thr = re.search(r"(\d+)\s+or\s+more\s+units", text, re.I)
     pct = re.search(r"(\d+)%", text)
     if qty and thr and pct and re.search(r"discount|off", question, re.I):
         q_, t_ = int(qty.group(1)), int(thr.group(1))
         if q_ >= t_:
-            checks.append(f"{q_} units of one SKU meets the {t_}-unit threshold, so {pct.group(1)}% off applies.")
+            checks.append(f"{q_} units of one SKU meets our {t_}-unit threshold, so {pct.group(1)}% off applies.")
         else:
-            checks.append(f"{q_} units of one SKU is {t_ - q_} short of the {t_}-unit threshold, so no volume discount applies.")
+            checks.append(f"{q_} units of one SKU is {t_ - q_} short of our {t_}-unit threshold, so there's no volume discount.")
     return checks, decided
 
 
@@ -288,7 +306,7 @@ def find_contact(company: str) -> dict:
     else:
         rows, src = _csv_lookup(c), "local sample data"
     if not rows:
-        return _not_found("find_contact", f"there is no contact on file for '{c}'", src)
+        return _not_found("find_contact", f"I don't have a contact on file for '{c}'", src)
     contacts = [
         {"name": f"{r.get('firstname', '')} {r.get('lastname', '')}".strip(), "email": r.get("email"), "company": r.get("company")}
         for r in rows

@@ -66,8 +66,27 @@ def test_policy_checks_only_decide_when_the_number_settles_it():
     text = ["Returns are accepted within 30 days of delivery."]
     checks, decided = tools._policy_checks("return a hub after 45 days", text)
     assert decided and "15 days beyond" in checks[0]
-    checks, decided = tools._policy_checks("return an opened hub after 10 days", text)
+    checks, decided = tools._policy_checks("return a hub after 10 days", text)
     assert not decided and "timing alone does not decide" in checks[0]
+
+
+@pytest.mark.parametrize("question,refused", [
+    ("Can a customer return an opened headset after 10 days?", True),
+    ("Can they return a used mouse?", True),
+    ("Can a customer return an unopened, unused headset after 10 days?", False),
+    ("Can a customer return a headset that has not been opened, after 10 days?", False),
+    ("Can a customer return an opened headset that is faulty after 10 days?", False),
+])
+def test_opened_or_used_returns_are_decided_in_code(question, refused):
+    text = ["Returns are accepted within 30 days of delivery.", (tools.config.DOCS_DIR / "returns.md").read_text(encoding="utf-8")]
+    checks, _ = tools._policy_checks(question, text)
+    assert any("opened or used items can't be returned" in c for c in checks) == refused
+
+
+def test_follow_up_is_not_mistaken_for_low_stock():
+    from app import chat
+    q = "What about 20 days? (follow-up to: Can a customer return a mouse 45 days after delivery?)"
+    assert chat.route(q)[0] == "search_policies"
 
 
 def test_follow_up_keeps_topic_and_new_number_wins():
@@ -98,10 +117,73 @@ def test_business_or_unknown_questions_are_not_small_talk(text):
     assert not chat.is_small_talk(text)
 
 
-@pytest.mark.parametrize("reply", [
-    {"content": "Hello! We have 210 mice."}, {"content": ""}, {},
-])
-def test_small_talk_reply_with_unbacked_facts_is_dropped(monkeypatch, reply):
+def _fake_llm(monkeypatch, content):
     from app import chat
-    monkeypatch.setattr(chat.llm, "chat", lambda *a, **k: reply)
-    assert chat.answer("Hello")["answer"] == chat.NO_TOOL_ANSWER
+    seen = {}
+
+    def fake(messages, tools=None, temperature=0):
+        seen["messages"] = messages
+        return {"content": content}
+    monkeypatch.setattr(chat.llm, "chat", fake)
+    return chat, seen
+
+
+def test_general_questions_get_the_models_own_answer(monkeypatch):
+    chat, _ = _fake_llm(monkeypatch, "There are 365 days in a year.")
+    r = chat.answer("How many days are in a year?")
+    assert r["answer"] == "There are 365 days in a year." and r["routed_by"] == "conversation" and r["sources"] == []
+
+
+@pytest.mark.parametrize("question,reply", [
+    ("Hello", "Hello! We have 210 mice."),
+    ("How many staff does Kestrel have?", "Kestrel has 50 staff."),
+    ("When was the company founded?", "It was founded in 1998."),
+])
+def test_made_up_company_figures_are_dropped(monkeypatch, question, reply):
+    chat, _ = _fake_llm(monkeypatch, reply)
+    assert chat.answer(question)["answer"] == chat.DONT_KNOW
+
+
+def test_figures_already_in_the_conversation_are_allowed(monkeypatch):
+    chat, seen = _fake_llm(monkeypatch, "Because the order needs 40 and we only have 35.")
+    past = [{"role": "user", "content": "Can we fulfil SO-1003?"}, {"role": "assistant", "content": "No, it needs 40 and we have 35."}]
+    assert "40" in chat.answer("Why is that?", past)["answer"]
+    assert past[0] in seen["messages"]
+
+
+def test_empty_model_reply_still_answers(monkeypatch):
+    chat, _ = _fake_llm(monkeypatch, "")
+    assert chat.answer("Hello")["answer"] == chat.DIDNT_CATCH
+
+
+def test_router_does_not_treat_people_as_products():
+    from app import chat
+    assert chat.route("How many staff do we have?") is None
+    assert chat.route("How many webcams do we have?")[0] == "get_product"
+    assert chat.route("Do you sell laptops?") == ("get_product", {"sku_or_name": "laptops"})
+    assert chat.route("What do you sell?") is None
+
+
+def test_naming_products_shows_where_the_list_came_from(monkeypatch):
+    chat, seen = _fake_llm(monkeypatch, "We sell the 65W GaN Charger and the Wireless Mouse.")
+    r = chat.answer("What do you sell?")
+    assert "65W" in r["answer"] and r["sources"] == ["Product list (products table)"]
+    assert "USB Headset" in seen["messages"][0]["content"]
+
+
+def test_offline_rule_is_only_given_for_live_questions(monkeypatch):
+    chat, seen = _fake_llm(monkeypatch, "ok")
+    chat.answer("what colour is the sky")
+    assert chat.LIVE_RULE not in seen["messages"][0]["content"]
+    chat.answer("Is it going to rain today?")
+    assert chat.LIVE_RULE in seen["messages"][0]["content"]
+
+
+def test_why_not_repeats_the_last_lookup(monkeypatch):
+    chat, seen = _fake_llm(monkeypatch, "Because we are 5 units short.")
+    past = [{"role": "user", "content": "Can we fulfil SO-1003?"}, {"role": "assistant", "content": "No."},
+            {"role": "user", "content": "Are you sure?"}, {"role": "assistant", "content": "Yes."}]
+    r = chat.answer("Why not?", past)
+    assert r["tool_calls"] == [{"name": "check_order", "args": {"order_no": "SO-1003"}}]
+    sky = [{"role": "user", "content": "What color is the sky?"}, {"role": "assistant", "content": "Blue."}]
+    assert chat.answer("Why?", sky)["routed_by"] == "conversation"

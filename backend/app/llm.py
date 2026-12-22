@@ -29,14 +29,14 @@ def embed(text: str, kind: str = "query") -> list[float]:
     return data["embeddings"][0]
 
 
-def chat(messages: list[dict], tools: list[dict] | None = None) -> dict:
+def chat(messages: list[dict], tools: list[dict] | None = None, temperature: float = 0) -> dict:
     payload: dict = {
         "model": config.LLM_MODEL,
         "messages": messages,
         "stream": False,
         "keep_alive": "30m",
         "think": False,  # reasoning traces make CPU replies far slower; tools do the thinking
-        "options": {"temperature": 0, "num_ctx": 4096},
+        "options": {"temperature": temperature, "num_ctx": 4096},
     }
     if tools:
         payload["tools"] = tools
