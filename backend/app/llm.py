@@ -35,6 +35,7 @@ def chat(messages: list[dict], tools: list[dict] | None = None) -> dict:
         "messages": messages,
         "stream": False,
         "keep_alive": "30m",
+        "think": False,  # reasoning traces make CPU replies far slower; tools do the thinking
         "options": {"temperature": 0, "num_ctx": 4096},
     }
     if tools:

@@ -82,7 +82,8 @@ def _product_view(p: dict) -> dict:
 
 
 def _not_found(tool: str, what: str, source: str) -> dict:
-    return {"tool": tool, "found": False, "source": source, "message": f"No data found: {what}."}
+    """`what` is a complete plain sentence fragment; the model is told to repeat `message`."""
+    return {"tool": tool, "found": False, "source": source, "message": f"{what[0].upper()}{what[1:]}."}
 
 
 # --------------------------------------------------------------------------- tools
@@ -93,8 +94,14 @@ def get_product(sku_or_name: str) -> dict:
     with _db() as conn:
         rows = _find_products(conn, q)
     if not rows:
-        return _not_found("get_product", f"there is no product matching '{q}'", src)
-    return {"tool": "get_product", "found": True, "source": src, "products": [_product_view(r) for r in rows]}
+        return _not_found("get_product", f"there is no such product in our catalogue (searched for '{q}')", src)
+    views = [_product_view(r) for r in rows]
+    summary = " ".join(
+        f"{v['sku']} {v['name']}: {v['stock']} in stock, reorder level {v['reorder_level']}, ${v['unit_price_usd']:.2f} each"
+        + (" (below reorder level)." if v["below_reorder_level"] else ".")
+        for v in views
+    )
+    return {"tool": "get_product", "found": True, "source": src, "summary": summary, "products": views}
 
 
 def list_low_stock() -> dict:
@@ -104,7 +111,10 @@ def list_low_stock() -> dict:
     items = [{**_product_view(r), "units_below_reorder_level": r["reorder_level"] - r["stock"]} for r in rows]
     if not items:
         return _not_found("list_low_stock", "no product is below its reorder level", src)
-    return {"tool": "list_low_stock", "found": True, "source": src, "products": items}
+    summary = f"{len(items)} products are below reorder level: " + "; ".join(
+        f"{i['sku']} {i['name']} ({i['stock']} in stock, reorder level {i['reorder_level']})" for i in items
+    ) + "."
+    return {"tool": "list_low_stock", "found": True, "source": src, "summary": summary, "products": items}
 
 
 def check_order(order_no: str) -> dict:
@@ -119,10 +129,14 @@ def check_order(order_no: str) -> dict:
             (o,),
         ).fetchone()
     if not row:
-        return _not_found("check_order", f"there is no sales order '{o.upper()}'", src)
+        return _not_found("check_order", f"there is no such sales order ({o.upper()})", src)
     available, required = row["stock"], row["qty"]
     shortfall = max(0, required - available)
+    verdict = ("can be fulfilled in full" if shortfall == 0
+               else f"CANNOT be fulfilled in full: {shortfall} units short")
     return {
+        "summary": (f"{row['order_no']} ({row['customer']}, status {row['status']}) needs {required} x {row['name']} ({row['sku']}); "
+                    f"{available} available; shortfall {shortfall}. The order {verdict}."),
         "tool": "check_order", "found": True, "source": src,
         "order_no": row["order_no"], "customer": row["customer"], "status": row["status"],
         "sku": row["sku"], "product": row["name"],
@@ -137,7 +151,7 @@ def incoming_stock(sku_or_name: str) -> dict:
     with _db() as conn:
         products = _find_products(conn, q)
         if not products:
-            return _not_found("incoming_stock", f"there is no product matching '{q}'", src)
+            return _not_found("incoming_stock", f"there is no such product in our catalogue (searched for '{q}')", src)
         out = []
         for p in products:
             pos = conn.execute(
@@ -146,16 +160,22 @@ def incoming_stock(sku_or_name: str) -> dict:
             out.append({
                 "sku": p["sku"], "name": p["name"], "current_stock": p["stock"],
                 "incoming": [
-                    {"po_no": r["po_no"], "qty": r["qty"], "due_date": r["due_date"].isoformat(),
-                     "due_date_human": human_date(r["due_date"])}
+                    {"po_no": r["po_no"], "qty": r["qty"], "due_date": human_date(r["due_date"])}
                     for r in pos
                 ],
                 "total_incoming": sum(r["qty"] for r in pos),
             })
     if all(not x["incoming"] for x in out):
         return {"tool": "incoming_stock", "found": False, "source": src, "products": out,
-                "message": "No data found: no purchase orders are due for this product."}
-    return {"tool": "incoming_stock", "found": True, "source": src, "products": out}
+                "message": "No purchase orders are due for this product."}
+    parts = []
+    for x in out:
+        if x["incoming"]:
+            po = "; ".join(f"{i['qty']} units on {i['po_no']} due {i['due_date']}" for i in x["incoming"])
+            parts.append(f"{x['sku']} {x['name']}: currently {x['current_stock']} in stock; incoming: {po}.")
+        else:
+            parts.append(f"{x['sku']} {x['name']}: currently {x['current_stock']} in stock; no purchase orders due.")
+    return {"tool": "incoming_stock", "found": True, "source": src, "summary": " ".join(parts), "products": out}
 
 
 def search_policies(question: str) -> dict:
@@ -181,6 +201,8 @@ def search_policies(question: str) -> dict:
     checks = _policy_checks(q, [r["content"] for r in rows])
     if checks:
         result["computed_checks"] = checks
+        del result["passages"]  # code already applied the rule; raw text only tempts the model to quote it
+        result["summary"] = " ".join(checks)
     return result
 
 
@@ -242,12 +264,13 @@ def find_contact(company: str) -> dict:
     else:
         rows, src = _csv_lookup(c), "local sample data"
     if not rows:
-        return _not_found("find_contact", f"no contact found for '{c}'", src)
+        return _not_found("find_contact", f"there is no contact on file for '{c}'", src)
     contacts = [
         {"name": f"{r.get('firstname', '')} {r.get('lastname', '')}".strip(), "email": r.get("email"), "company": r.get("company")}
         for r in rows
     ]
-    return {"tool": "find_contact", "found": True, "source": src, "contacts": contacts}
+    summary = "; ".join(f"{c_['name']}, {c_['email']}, {c_['company']}" for c_ in contacts)
+    return {"tool": "find_contact", "found": True, "source": src, "summary": "Contact: " + summary + ".", "contacts": contacts}
 
 
 # --------------------------------------------------------------------------- registry

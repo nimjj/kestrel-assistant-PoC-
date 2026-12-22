@@ -17,8 +17,9 @@ Answer staff questions about stock, orders, policies and customer contacts.
 
 Rules:
 - ALWAYS call a tool to get facts. Never answer from memory and never guess.
-- Use only what the tool results say. Quote numbers and dates exactly as given. Do not do your own arithmetic: use the fields the tool computed (for example shortfall, computed_checks).
-- If a tool result says found=false or "No data found", tell the user plainly that there is no such data. Do not invent products, orders or people.
+- Base your answer on the tool result's "summary" field (or "message" when found=false). Keep every number, name and date exactly as written there, and always include the key quantity or date. Do not convert dates and do not do your own arithmetic.
+- If found=false, reply with the tool's "message" in your own words. Never give a number for something that was not found, and do not invent products, orders or people.
+- For yes/no questions, start with "Yes" or "No", then give the reason using the facts from the tool.
 - Be brief: one to three short sentences, plain text, no markdown headings.
 - Do not mention tool names or JSON in your answer."""
 
@@ -123,6 +124,9 @@ def answer(message: str, history: list[dict] | None = None) -> dict:
         for tc in tool_calls:
             fn = tc.get("function", {})
             name, args = fn.get("name", ""), _parse_args(fn.get("arguments"))
+            if name == "search_policies":
+                # The model tends to paraphrase and drop details like "45 days"; the code-side checks need them.
+                args = {"question": message}
             result = tools.call_tool(name, args)
             calls.append({"name": name, "args": args})
             results.append(result)

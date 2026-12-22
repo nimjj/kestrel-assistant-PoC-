@@ -26,14 +26,15 @@ def test_incoming_stock_for_hub():
     r = tools.incoming_stock("hubs")
     hub = r["products"][0]
     assert hub["sku"] == "KS-HUB-003" and hub["total_incoming"] == 100
-    assert hub["incoming"][0]["due_date_human"] == "5 January 2027"
+    assert hub["incoming"][0]["due_date"] == "5 January 2027"
+    assert "100 units on PO-2001 due 5 January 2027" in r["summary"]
 
 
 def test_get_product_by_name_sku_and_missing():
     assert tools.get_product("KS-MOU-004")["products"][0]["stock"] == 210
     assert tools.get_product("keyboard")["products"][0]["sku"] == "KS-KEY-005"
     r = tools.get_product("webcams")
-    assert r["found"] is False and "no product" in r["message"].lower()
+    assert r["found"] is False and "no such product" in r["message"].lower()
 
 
 def test_find_contact_local_csv_is_labelled_honestly(monkeypatch):

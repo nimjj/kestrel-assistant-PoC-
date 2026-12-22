@@ -5,7 +5,7 @@ A local chatbot for a fictional distributor, Kestrel Supply Co. Staff ask about 
 ## Setup (Windows)
 You need these installed once:
 - Docker Desktop (runs the Postgres + pgvector database)
-- Ollama, with two models: `ollama pull llama3.1:8b` and `ollama pull nomic-embed-text`
+- Ollama, with two models: `ollama pull gemma4:e2b` (about 4.6 GB on disk) and `ollama pull nomic-embed-text`. The model name is `LLM_MODEL` in `.env`; the owner chose Gemma 4 e2b over Llama 3.1 8B because this laptop has little free RAM.
 - Node 20+ and Python 3.10+ (3.12 tested)
 
 ## Start
@@ -28,8 +28,8 @@ If Ollama isn't running, the app still starts and shows "Not ready"; start Ollam
 Layout: `backend/` FastAPI, `frontend/` React + Vite, `db/` schema, `docs/` policies, `compose.yaml` database, `hubspot_import.csv` sample contact.
 
 ## Limits
-- CPU only: replies from the 8B model can take from several seconds to a minute or more, depending on the laptop and free RAM (it needs about 5 to 6 GB).
-- Small-model wording can vary between runs. Facts come from the tools, but the phrasing is the model's.
+- CPU only: replies took about 3 to 20 seconds in testing on this laptop (the first one after a restart is slowest). Free RAM was very low during testing (under 1 GB), so close other apps before a demo.
+- A small model's wording varies between runs. Facts come from the tools (each returns a code-written summary the model rephrases), but the phrasing is the model's. Gemma 4 e2b is documented as weaker at tool calling than larger models, so unusual phrasings may fall back to the keyword router or get the "here is what I can help with" reply.
 - Data is a tiny fictional seed (6 products, 1 sales order, 1 purchase order, 2 policies, 1 contact).
 - Questions outside stock, orders, policy and contacts get a "here is what I can help with" reply.
 - Single user, no login, English only, Windows start script only.
@@ -37,6 +37,12 @@ Layout: `backend/` FastAPI, `frontend/` React + Vite, `db/` schema, `docs/` poli
 - Port 8000 is often used by other local projects, so the backend uses 8010 (set `BACKEND_PORT` in `.env`).
 
 ## Tests
+Acceptance (needs the app running and Ollama; real model, through the app):
+```powershell
+backend\.venv\Scripts\python scripts\acceptance.py 3
+```
+
+Unit tests:
 ```powershell
 cd backend
 .venv\Scripts\python -m pytest tests -q     # tools, against the seeded database
