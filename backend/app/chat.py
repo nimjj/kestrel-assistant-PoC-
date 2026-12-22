@@ -1,6 +1,6 @@
 """Chat orchestration: model picks a tool, code runs it, model phrases the result.
 
-If Llama picks no tool or a broken one, a simple keyword router picks the tool instead.
+If the model picks no tool or a broken one, a simple keyword router picks the tool instead.
 """
 from __future__ import annotations
 
@@ -19,7 +19,8 @@ Rules:
 - ALWAYS call a tool to get facts. Never answer from memory and never guess.
 - Base your answer on the tool result's "summary" field (or "message" when found=false). Keep every number, name and date exactly as written there, and always include the key quantity or date. Do not convert dates and do not do your own arithmetic.
 - If found=false, reply with the tool's "message" in your own words. Never give a number for something that was not found, and do not invent products, orders or people.
-- For yes/no questions, start with "Yes" or "No", then give the reason using the facts from the tool.
+- For yes/no questions, start with "Yes" or "No", then give the reason using the facts from the tool. If the user's details break any condition in the summary, the answer is "No". If a condition is not mentioned by the user, say it must be met.
+- Refer to contacts by name or as "they"; never guess "he" or "she".
 - Be brief: one to three short sentences, plain text, no markdown headings.
 - Do not mention tool names or JSON in your answer."""
 
@@ -108,9 +109,24 @@ def _parse_args(raw) -> dict:
     return raw if isinstance(raw, dict) else {}
 
 
+_POLICY_WORDS = re.compile(r"\b(returns?|returned|refunds?|discounts?|policy|policies)\b", re.I)
+_FOLLOW_UP = re.compile(r"^\s*(and|or|but|what about|how about|what if|even if)\b", re.I)
+
+
+def _with_context(message: str, history: list[dict]) -> str:
+    """'What about 20 days?' means nothing alone, so append the user's previous question. New wording goes first
+    so its numbers win over the old ones."""
+    if _POLICY_WORDS.search(message):
+        return message
+    # Walk back over earlier follow-ups to the question that set the topic.
+    previous = next((m["content"] for m in reversed(history) if m["role"] == "user" and not _FOLLOW_UP.match(m["content"])), None)
+    return f"{message} (follow-up to: {previous})" if previous else message
+
+
 def answer(message: str, history: list[dict] | None = None) -> dict:
     """Returns {answer, sources, tool_calls, routed_by}. Raises llm.LLMUnavailable if Ollama is down."""
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}, *_clean_history(history), {"role": "user", "content": message}]
+    past = _clean_history(history)
+    messages = [{"role": "system", "content": SYSTEM_PROMPT}, *past, {"role": "user", "content": message}]
     results: list[dict] = []
     calls: list[dict] = []
     routed_by = "model"
@@ -126,7 +142,7 @@ def answer(message: str, history: list[dict] | None = None) -> dict:
             name, args = fn.get("name", ""), _parse_args(fn.get("arguments"))
             if name == "search_policies":
                 # The model tends to paraphrase and drop details like "45 days"; the code-side checks need them.
-                args = {"question": message}
+                args = {"question": _with_context(message, past)}
             result = tools.call_tool(name, args)
             calls.append({"name": name, "args": args})
             results.append(result)
@@ -140,6 +156,8 @@ def answer(message: str, history: list[dict] | None = None) -> dict:
     if not good:
         # Model gave no usable tool call: route by keywords, then have the model phrase the result.
         routed = route(message)
+        if routed is None and _FOLLOW_UP.match(message):
+            routed = route(_with_context(message, past))
         if routed is None:
             # Never let the model answer facts from memory; say what we can do instead.
             return {"answer": NO_TOOL_ANSWER, "sources": [], "tool_calls": calls, "routed_by": "none"}
@@ -154,6 +172,9 @@ def answer(message: str, history: list[dict] | None = None) -> dict:
         routed_by = "fallback-router"
 
     text = (reply.get("content") or "").strip()
+    if good and not any(r.get("found") for r in good):
+        # "Not found" must be unambiguous, so use the tool's own sentence rather than the model's wording.
+        text = " ".join(dict.fromkeys(r["message"] for r in good))
     if not text:
         text = _plain_summary(good[-1]) if good else NO_TOOL_ANSWER
     sources = list(dict.fromkeys(r["source"] for r in good))

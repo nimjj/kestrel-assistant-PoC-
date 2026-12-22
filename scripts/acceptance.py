@@ -7,6 +7,7 @@ Test 4 is voice: a spoken file is generated locally with Windows speech, transcr
 and the transcript is then sent to /chat.
 """
 import json
+import os
 import re
 import subprocess
 import sys
@@ -16,7 +17,7 @@ import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-BASE = "http://127.0.0.1:5173/api"
+BASE = os.environ.get("KESTREL_URL", "http://127.0.0.1:5173") + "/api"
 RUNS = int(sys.argv[1]) if len(sys.argv) > 1 else 3
 
 
@@ -75,6 +76,19 @@ TESTS = [
 ]
 
 
+# Not in SPEC.md: off-script regressions found by asking around. (id, [conversation], expected, check on last answer)
+EXTRA = [
+    ("X1", ["Can a customer return an opened headset after 10 days?"], "no (opened) unless faulty",
+     lambda a: has(a, r"^\W*no\b") and has(a, r"open|unused")),
+    ("X2", ["Can a customer return an unused mouse, in its original packaging and with the invoice, after 10 days?"],
+     "yes, within 30 days", lambda a: has(a, r"^\W*yes\b")),
+    ("X3", ["Can a customer return a mouse 45 days after delivery?", "What about 20 days?"],
+     "within 30 days, other conditions apply", lambda a: has(a, r"^\W*yes\b|within") and has(a, r"unused|condition|proof")),
+    ("X4", ["When is PO-2001 due?"], "5 January 2027", lambda a: has(a, r"5 January 2027")),
+    ("X5", ["Do we have any hubs in stock?", "When are they back?"], "100 units, 5 January 2027", check4),
+]
+
+
 def make_wav() -> Path:
     out = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
                           str(ROOT / "scripts" / "make_test_audio.ps1")], capture_output=True, text=True, check=True)
@@ -109,6 +123,20 @@ def main():
             print("   A:", r["answer"].replace("\n", " "))
             print("   Source:", " | ".join(r["sources"]) or "-")
         rows.append((num, q, expect, results))
+    for num, conv, expect, check in EXTRA:
+        results = []
+        for run in range(1, RUNS + 1):
+            history = []
+            for q in conv:
+                r = post_json("/chat", {"message": q, "history": history})
+                history += [{"role": "user", "content": q}, {"role": "assistant", "content": r["answer"]}]
+            ok = bool(check(r["answer"]))
+            results.append(ok)
+            failures += (not ok)
+            print(f"\n[{num}.{run}] {'PASS' if ok else 'FAIL'} by={r['routed_by']} tools={[c['name'] for c in r['tool_calls']]}")
+            print("   Q:", " -> ".join(conv))
+            print("   A:", r["answer"].replace("\n", " "))
+        rows.append((num, " -> ".join(conv), expect, results))
     lines = ["| # | Question | Expected | Run 1 | Run 2 | Run 3 | Result |", "|---|---|---|---|---|---|---|"]
     for num, q, expect, res in rows:
         cells = ["PASS" if x else "FAIL" for x in res] + ["-"] * (3 - len(res))

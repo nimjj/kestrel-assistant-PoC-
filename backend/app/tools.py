@@ -17,6 +17,7 @@ from . import config
 
 MAX_ARG_LEN = 200
 _ORDER_RE = re.compile(r"^[A-Za-z]{2}-\d{1,8}$")
+_PO_RE = re.compile(r"\bPO-\d{1,8}\b", re.I)
 
 
 class ToolError(ValueError):
@@ -31,13 +32,13 @@ def human_date(d: date) -> str:
     return f"{d.day} {d:%B %Y}"
 
 
-def _clean(value: Any, name: str) -> str:
+def _clean(value: Any, name: str, max_len: int = MAX_ARG_LEN) -> str:
     if not isinstance(value, str):
         raise ToolError(f"'{name}' must be text")
     value = value.strip()
     if not value:
         raise ToolError(f"'{name}' must not be empty")
-    if len(value) > MAX_ARG_LEN:
+    if len(value) > max_len:
         raise ToolError(f"'{name}' is too long")
     return value
 
@@ -149,7 +150,15 @@ def incoming_stock(sku_or_name: str) -> dict:
     q = _clean(sku_or_name, "sku_or_name")
     src = "Tool: incoming_stock (purchase_orders + products tables)"
     with _db() as conn:
-        products = _find_products(conn, q)
+        po = _PO_RE.search(q)
+        if po:  # asked by purchase order number: resolve it to its product
+            products = conn.execute(
+                "SELECT p.* FROM products p JOIN purchase_orders o USING (sku) WHERE upper(o.po_no) = upper(%s)", (po.group(0),)
+            ).fetchall()
+            if not products:
+                return _not_found("incoming_stock", f"there is no such purchase order ({po.group(0).upper()})", src)
+        else:
+            products = _find_products(conn, q)
         if not products:
             return _not_found("incoming_stock", f"there is no such product in our catalogue (searched for '{q}')", src)
         out = []
@@ -181,7 +190,7 @@ def incoming_stock(sku_or_name: str) -> dict:
 def search_policies(question: str) -> dict:
     from . import llm  # local import: only this tool needs the embedding model
 
-    q = _clean(question, "question")
+    q = _clean(question, "question", max_len=5000)  # the user's own wording, not a model-made argument
     vec = llm.embed(q)
     literal = "[" + ",".join(f"{x:.6f}" for x in vec) + "]"
     with _db() as conn:
@@ -190,6 +199,10 @@ def search_policies(question: str) -> dict:
                FROM doc_chunks ORDER BY embedding <=> %s::vector LIMIT 3""",
             (literal, literal),
         ).fetchall()
+        # Every section of the best-matching document, so no condition is missed when a rule is applied.
+        sections = conn.execute(
+            "SELECT content FROM doc_chunks WHERE source = %s ORDER BY chunk_no", (rows[0]["source"],)
+        ).fetchall() if rows else []
     if not rows:
         return _not_found("search_policies", "no policy documents are loaded", "Tool: search_policies")
     sources = sorted({r["source"] for r in rows[:2]})
@@ -198,24 +211,35 @@ def search_policies(question: str) -> dict:
         "source": "Document: " + ", ".join(sources),
         "passages": [{"document": r["source"], "text": r["content"], "score": round(float(r["score"]), 3)} for r in rows],
     }
-    checks = _policy_checks(q, [r["content"] for r in rows])
+    checks, decided = _policy_checks(q, [r["content"] for r in rows])
     if checks:
         result["computed_checks"] = checks
-        del result["passages"]  # code already applied the rule; raw text only tempts the model to quote it
+        del result["passages"]  # raw text tempts the model to quote it instead of the verdict
         result["summary"] = " ".join(checks)
+        if not decided:
+            # Passing the time limit is not a yes: hand over the document's other conditions too.
+            result["summary"] += " Other conditions in the policy: " + " ".join(
+                c["content"].split(" - ", 1)[-1] for c in sections if not re.search(r"within\s+\d+\s+days", c["content"], re.I)
+            )
     return result
 
 
-def _policy_checks(question: str, passages: list[str]) -> list[str]:
-    """Do the numeric comparisons in code so the model only has to quote them."""
+def _policy_checks(question: str, passages: list[str]) -> tuple[list[str], bool]:
+    """Do the numeric comparisons in code so the model only has to quote them.
+
+    Returns (checks, decided). decided=False means the number is fine but other conditions could still say no.
+    """
     text = " ".join(passages)
+    decided = True
     checks: list[str] = []
     days = re.search(r"(\d+)\s*days?", question, re.I)
     limit = re.search(r"within\s+(\d+)\s+days", text, re.I)
     if days and limit and re.search(r"return|refund", question, re.I):
         n, lim = int(days.group(1)), int(limit.group(1))
         if n <= lim:
-            checks.append(f"{n} days after delivery is within the {lim}-day return limit (other conditions still apply).")
+            decided = False
+            checks.append(f"{n} days after delivery is within the {lim}-day return limit, but timing alone does not decide it: "
+                          "the return is accepted only if every other condition is also met.")
         else:
             checks.append(f"{n} days after delivery is {n - lim} days beyond the {lim}-day return limit, so the return is NOT accepted.")
     qty = re.search(r"(\d+)\s*(?:x|units?|pcs|pieces)\b", question, re.I)
@@ -227,7 +251,7 @@ def _policy_checks(question: str, passages: list[str]) -> list[str]:
             checks.append(f"{q_} units of one SKU meets the {t_}-unit threshold, so {pct.group(1)}% off applies.")
         else:
             checks.append(f"{q_} units of one SKU is {t_ - q_} short of the {t_}-unit threshold, so no volume discount applies.")
-    return checks
+    return checks, decided
 
 
 def _hubspot_lookup(company: str) -> list[dict]:
@@ -319,8 +343,8 @@ TOOL_SCHEMAS = [
         {"order_no": "Sales order number such as SO-1003"}),
     _fn("incoming_stock",
         "Find purchase orders (stock on the way from suppliers) for a product: quantity and due date. "
-        "Use for 'when is X back in stock', 'what is arriving', 'restock date'.",
-        {"sku_or_name": "A SKU like KS-HUB-003 or a product name such as 'hub'"}),
+        "Use for 'when is X back in stock', 'what is arriving', 'restock date', or any purchase order number like PO-2001.",
+        {"sku_or_name": "A SKU like KS-HUB-003, a product name such as 'hub', or a purchase order number like PO-2001"}),
     _fn("search_policies",
         "Search company policy documents (returns policy, discount policy). "
         "Use for questions about returns, refunds, time limits, discounts, or any 'what is the policy' question.",

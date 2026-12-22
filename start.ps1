@@ -1,5 +1,6 @@
 # One command starts everything:  .\start.ps1
 # Database (Docker) + backend (FastAPI) + frontend (Vite), then opens the browser.
+param([switch]$NoBrowser)
 $ErrorActionPreference = "Stop"
 $Root = $PSScriptRoot
 Set-Location $Root
@@ -75,7 +76,7 @@ if (-not (Test-Path frontend\node_modules)) { Step "Installing frontend packages
 
 # 8. Run backend + frontend in the background, logs in .logs\
 Step "Starting backend on :$BackendPort and frontend on :$FrontendPort"
-$env:HF_HUB_DISABLE_SYMLINKS_WARNING = "1"; $env:BACKEND_PORT = $BackendPort
+$env:HF_HUB_DISABLE_SYMLINKS_WARNING = "1"; $env:BACKEND_PORT = $BackendPort; $env:FRONTEND_PORT = $FrontendPort
 $be = Start-Process -FilePath $Py -ArgumentList "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", $BackendPort `
   -WorkingDirectory "$Root\backend" -RedirectStandardOutput "$Logs\backend.out.log" -RedirectStandardError "$Logs\backend.err.log" -WindowStyle Hidden -PassThru
 $fe = Start-Process -FilePath "cmd.exe" -ArgumentList "/c", "npm run dev" `
@@ -91,4 +92,4 @@ for ($i = 0; $i -lt 40; $i++) {
 if (-not $ready) { Warn "Not answering yet. Check .logs\backend.err.log and .logs\frontend.err.log"; exit 1 }
 
 Step "Ready: http://localhost:$FrontendPort   (stop with .\stop.ps1)"
-Start-Process "http://localhost:$FrontendPort"
+if (-not $NoBrowser) { Start-Process "http://localhost:$FrontendPort" }

@@ -55,3 +55,25 @@ def test_call_tool_validation_never_raises():
     assert tools.call_tool("get_product", {"product": "mouse"})["found"]
     # unexpected extra args are dropped, not executed
     assert tools.call_tool("list_low_stock", {"sql": "DELETE FROM products"})["found"]
+
+
+def test_incoming_stock_by_po_number():
+    assert "100 units on PO-2001 due 5 January 2027" in tools.incoming_stock("PO-2001")["summary"]
+    assert "no such purchase order" in tools.incoming_stock("PO-9999")["message"].lower()
+
+
+def test_policy_checks_only_decide_when_the_number_settles_it():
+    text = ["Returns are accepted within 30 days of delivery."]
+    checks, decided = tools._policy_checks("return a hub after 45 days", text)
+    assert decided and "15 days beyond" in checks[0]
+    checks, decided = tools._policy_checks("return an opened hub after 10 days", text)
+    assert not decided and "timing alone does not decide" in checks[0]
+
+
+def test_follow_up_keeps_topic_and_new_number_wins():
+    from app import chat
+    past = [{"role": "user", "content": "Can a customer return a mouse 45 days after delivery?"},
+            {"role": "assistant", "content": "No."}]
+    q = chat._with_context("What about 20 days?", past)
+    checks, decided = tools._policy_checks(q, ["accepted within 30 days of delivery"])
+    assert checks[0].startswith("20 days") and not decided
