@@ -16,7 +16,8 @@ Design notes: tools compute all arithmetic in code; validated args; read-only DB
 
 ## Status
 - **M0 Preflight:** done (see findings)
-- M1-M7: not started (blocked on LLM runtime, see below)
+- **M1 Database:** done. Seed run twice -> identical counts (6/1/1). RO user: writes denied by privileges and by read-only session default (both verified).
+- M2-M7: not started. M2 embeddings/M3 chat need Ollama (blocked, see below)
 
 ## M0 findings (2026-12-22)
 | Item | Result |

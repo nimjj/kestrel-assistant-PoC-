@@ -1,0 +1,23 @@
+name: kestrel-assistant
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: kestrel-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-kestrel_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-kestrel}
+    ports:
+      - "127.0.0.1:${DB_PORT:-5433}:5432"
+    volumes:
+      - kestrel_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-kestrel_admin} -d ${POSTGRES_DB:-kestrel}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  kestrel_pgdata:
