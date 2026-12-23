@@ -27,6 +27,7 @@ If Ollama isn't running, the app still starts and shows "Not ready"; start Ollam
 - **Source line** under each answer names the tool or document used. Contacts say "local sample data" unless a HubSpot key is configured.
 
 Layout: `backend/` FastAPI, `frontend/` React + Vite, `db/` schema, `docs/` policies, `compose.yaml` database, `hubspot_import.csv` sample contact.
+- **Topic limits.** Medical, legal, financial and political advice, and writing code, are politely declined. Clear cases are caught in `backend/app/limits.py`; the rest is an instruction to the model, so it is not guaranteed.
 
 ## Limits
 - General-knowledge answers come from the small model's memory and can be wrong. Their Source line says "no data source used".

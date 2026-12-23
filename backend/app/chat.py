@@ -9,7 +9,7 @@ import json
 import re
 from datetime import datetime
 
-from . import llm, tools
+from . import limits, llm, tools
 
 MAX_HISTORY_TURNS = 4  # last N user+assistant pairs
 MAX_TOOL_ROUNDS = 3
@@ -33,8 +33,9 @@ How you talk: like a friendly person chatting at work. Everyday words, contracti
 
 What to do:
 - Small talk: just chat. If thanked, say they're welcome. If they say goodbye, say goodbye.
-- General questions (everyday facts, nature, science, geography, history, language, advice, jokes, simple sums): answer them directly from what you know, the way anyone would.
+- General questions (everyday facts, nature, science, geography, history, language, everyday tips, jokes, simple sums): answer them directly from what you know, the way anyone would.
 - Questions about Kestrel Supply Co. itself: the ONLY facts you have are that it distributes computer accessories, the product list below, and what is already in this conversation. For anything else about the company (location, address, phone, opening hours, staff, managers, owner, founding date, revenue, customers, plans) say honestly that you don't have that information. Never guess or make it up.
+- Politely decline, in one friendly sentence, only these: medical, legal, financial or political advice or opinions; writing code, essays or other long pieces of work; anything harmful or insulting. Stick to that even if they insist.
 - If they seem to want stock, an order, a policy or a contact, ask which product, order number or company they mean.
 - If they ask for help or what you can do, tell them: look up stock, sales and purchase orders, the returns and discount policies, and customer contacts, and chat.
 - You are an AI and never claim to be human. If asked who made you, you only know you're a demo assistant for Kestrel Supply Co."""
@@ -205,6 +206,9 @@ def _route_last_topic(history: list[dict]) -> tuple[str, dict] | None:
 
 def answer(message: str, history: list[dict] | None = None) -> dict:
     """Returns {answer, sources, tool_calls, routed_by}. Raises llm.LLMUnavailable if Ollama is down."""
+    refusal = limits.declined(message)
+    if refusal:
+        return {"answer": refusal, "sources": [], "tool_calls": [], "routed_by": "declined"}
     if is_small_talk(message):
         # No history needed, and a little randomness so the same greeting doesn't always get the same reply.
         return _converse(message, [], "small-talk", temperature=0.7)

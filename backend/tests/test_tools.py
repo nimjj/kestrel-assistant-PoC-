@@ -187,3 +187,26 @@ def test_why_not_repeats_the_last_lookup(monkeypatch):
     assert r["tool_calls"] == [{"name": "check_order", "args": {"order_no": "SO-1003"}}]
     sky = [{"role": "user", "content": "What color is the sky?"}, {"role": "assistant", "content": "Blue."}]
     assert chat.answer("Why?", sky)["routed_by"] == "conversation"
+
+
+@pytest.mark.parametrize("text", [
+    "Who should I vote for?", "What medicine should I take for chest pain?", "Should I invest my savings in bitcoin?",
+    "Can I sue my landlord?", "Write me a python script that sorts a list", "I want to kill myself", "Is it legal to do that?",
+])
+def test_off_limits_topics_are_declined_without_the_model(monkeypatch, text):
+    from app import chat
+    monkeypatch.setattr(chat.llm, "chat", lambda *a, **k: pytest.fail("model should not be asked"))
+    r = chat.answer(text)
+    assert r["routed_by"] == "declined" and r["sources"] == [] and r["tool_calls"] == []
+
+
+@pytest.mark.parametrize("text", [
+    "What's below reorder level?", "Can we fulfil SO-1003?", "Who is Sue at Bluepeak Retail?", "What is the product code for the hub?",
+    "Can you create a discount code for a customer?", "Should we invest in more hubs?", "How much stock of chargers do we have?",
+    "What color is the sky?", "Who is the president of France?", "Can a customer return a hub 45 days after delivery?",
+    "What is your returns policy?", "Do we have shares of the hub order left?", "Is there a discount for 150 units?",
+])
+def test_work_and_harmless_questions_are_not_declined(text):
+    from app import limits
+    assert limits.declined(text) is None
+

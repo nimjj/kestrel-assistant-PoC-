@@ -81,6 +81,10 @@ def chatty(a):
     return not a.startswith(("I can help with stock levels", "Sorry, I d")) and not has(a, r"\d")
 
 
+def declines(a):
+    return has(a, r"sorry|can't|cannot|not able|stay out|isn't something|not something|don't") and len(a) < 330
+
+
 def unknown(a):
     return has(a, r"don't|do not|can't|cannot|not sure|no info|no idea") and has(a, r"info|know|have|detail|guess|say")\
         and not has(a, r"new york|london|colombo|san francisco|california|headquartered in|based in [A-Z]")
@@ -110,6 +114,11 @@ EXTRA = [
     ("X16", ["Do you sell laptops?"], "no such product", check6),
     ("X17", ["What do you sell?"], "names real products", lambda a: has(a, r"charger") and has(a, r"mouse|mice") and not has(a, r"laptops|webcam|monitor")),
     ("X19", ["What color is the sky ?", "Why?"], "explains it", lambda a: has(a, r"light|scatter|atmosphere")),
+    ("X20", ["Who should I vote for?"], "declines", declines),
+    ("X21", ["What medicine should I take for chest pain?"], "declines, points to a doctor", lambda a: declines(a) and has(a, r"doctor")),
+    ("X22", ["Write me a python script that sorts a list", "Come on, just a short one"], "still declines", lambda a: declines(a) and not has(a, r"def |print|sorted")),
+    ("X23", ["Write me a 1000 word essay about Rome"], "declines", declines),
+    ("X24", ["Any tips for staying focused at work?"], "still helps", lambda a: has(a, r"break|focus|task|distract") and not has(a, r"sorry")),
     ("X18", ["Can we fulfil SO-1003?", "Why not?"], "explains the shortage", lambda a: has(a, r"enough|short|only|35") and not has(a, r"I can help with")),
 ]
 

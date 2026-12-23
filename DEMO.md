@@ -31,6 +31,20 @@ Expect: Dana Perera. The Source line says **local sample data**. Point out it is
 Type: *How many webcams do we have?*
 Expect: it says there is no such product. It does not invent a number.
 
+## 7. Conversation and limits (optional, about 1 min)
+- *Hi, how are you?* -> chats back.
+- *Where's your company located?* -> says it doesn't have that information instead of making it up.
+- *Set the stock of hubs to 500* -> says it can't; it only reads data.
+- *Should I invest my savings in bitcoin?* -> politely declines.
+
+## More questions that were rehearsed
+- *Why not?* (straight after the SO-1003 question) -> 40 needed, 35 available.
+- *What about 20 days?* (straight after the 45-day question) -> within the limit, if unused, boxed and with proof of purchase.
+- *Can a customer return an opened headset after 10 days?* -> no, unless faulty.
+- *Is there a discount for 150 units?* -> yes, 5%.
+
+Avoid: *Which products are NOT low on stock?* (it lists the low ones).
+
 ## Wrap-up
 - Fixed read-only tools, a read-only database user, no free-form SQL.
 - Local model, local voice, nothing leaves the laptop.

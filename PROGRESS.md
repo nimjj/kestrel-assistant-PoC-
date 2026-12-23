@@ -74,6 +74,10 @@ The fixed "I can help with stock levels..." message is gone. First only greeting
 - Found and fixed on the way: a chatty tone in the main prompt made the opened-headset answer start with "Yeah" (removed there, now decided in code); the router matched "low" inside "follow-up"; the offline/weather rule caught "what colour is the sky" (now added only for live questions); test 3 once left out the 30-day limit (1 of 3).
 - Final result on the committed code: unit tests 50/50; acceptance 78/78 (6 spec + 20 extra questions, 3 rounds each); the owner's two questions checked in Chrome.
 
+## Topic limits (owner request, 2026-12-23)
+Medical, legal, financial, political and coding requests are declined politely, plus a caring reply for self-harm messages. Clear cases are decided in `backend/app/limits.py` without asking the model; essays, harmful or insulting requests and other wordings rely on the prompt.
+- Result: unit tests 70/70; acceptance 93/93 (6 spec + 25 extra questions, 3 rounds). The 17-question demo conversation was rehearsed twice on the running app.
+
 ## Known weak spots
 - "Which products are NOT low on stock?" lists the low ones: there is no tool for the opposite question.
 - Small model: other unusual phrasings may still go wrong. Stick to DEMO.md for the meeting.
